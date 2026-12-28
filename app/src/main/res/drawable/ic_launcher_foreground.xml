@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Chamfered hazard-yellow plate -->
+    <path
+        android:fillColor="#fcee0a"
+        android:pathData="M26,22 L72,22 L82,32 L82,86 L36,86 L26,76 Z" />
+    <!-- Chromatic cyan echo edge -->
+    <path
+        android:fillColor="#00f0ff"
+        android:pathData="M72,22 L82,32 L82,37 L70,25 L26,25 L26,22 Z" />
+    <!-- Bold obsidian download arrow -->
+    <path
+        android:fillColor="#07080d"
+        android:pathData="M49,33 L59,33 L59,54 L68,54 L54,69 L40,54 L49,54 Z" />
+    <!-- Grounding base bar -->
+    <path
+        android:fillColor="#07080d"
+        android:pathData="M37,72 L71,72 L71,78 L37,78 Z" />
+    <!-- Crimson micro-accent notch -->
+    <path
+        android:fillColor="#ff2a5f"
+        android:pathData="M37,72 L45,72 L45,78 L37,78 Z" />
+</vector>
