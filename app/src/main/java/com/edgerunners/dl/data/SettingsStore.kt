@@ -44,8 +44,26 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.DARK_THEME] = enabled }
     }
 
+    suspend fun toggleDarkTheme(): Boolean {
+        var next = true
+        context.dataStore.edit { prefs ->
+            next = !(prefs[Keys.DARK_THEME] ?: true)
+            prefs[Keys.DARK_THEME] = next
+        }
+        return next
+    }
+
     suspend fun setFxEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.FX_ENABLED] = enabled }
+    }
+
+    suspend fun toggleFxEnabled(): Boolean {
+        var next = true
+        context.dataStore.edit { prefs ->
+            next = !(prefs[Keys.FX_ENABLED] ?: true)
+            prefs[Keys.FX_ENABLED] = next
+        }
+        return next
     }
 
     suspend fun setEmbedThumbnail(enabled: Boolean) {

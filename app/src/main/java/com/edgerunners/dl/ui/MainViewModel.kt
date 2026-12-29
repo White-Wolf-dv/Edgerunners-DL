@@ -196,20 +196,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleTheme() {
-        val nextDark = !uiState.value.settings.isDarkTheme
         triggerSweep(withGlitch = true)
         viewModelScope.launch {
-            app.settingsStore.setDarkTheme(nextDark)
+            app.settingsStore.toggleDarkTheme()
         }
     }
 
     fun toggleFx() {
-        val nextFx = !uiState.value.settings.fxEnabled
         viewModelScope.launch {
-            app.settingsStore.setFxEnabled(nextFx)
-        }
-        if (nextFx) {
-            triggerSweep(withGlitch = true)
+            val nextFx = app.settingsStore.toggleFxEnabled()
+            if (nextFx) {
+                triggerSweep(withGlitch = true)
+            }
         }
     }
 
@@ -264,14 +262,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             subtitleCode = sub,
         )
         app.queueRepository.enqueue(spec)
-        DownloadService.start(app)
+        val started = runCatching { DownloadService.start(app) }.isSuccess
         transient.update {
             it.copy(
                 activeTab = HudTab.QUEUE,
                 fxSweepKey = it.fxSweepKey + 1,
             )
         }
-        showToast("ویدیو ${option.label} به صف دانلود اضافه شد.", isError = false)
+        if (started) {
+            showToast("ویدیو ${option.label} به صف دانلود اضافه شد.", isError = false)
+        } else {
+            showToast("شروع سرویس دانلود توسط سیستم مسدود شد؛ مصرف باتری برنامه را بررسی کنید.", isError = true)
+        }
     }
 
     fun enqueueAudio(preset: AudioPreset) {
@@ -289,14 +291,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             embedThumbnail = embed,
         )
         app.queueRepository.enqueue(spec)
-        DownloadService.start(app)
+        val started = runCatching { DownloadService.start(app) }.isSuccess
         transient.update {
             it.copy(
                 activeTab = HudTab.QUEUE,
                 fxSweepKey = it.fxSweepKey + 1,
             )
         }
-        showToast("${preset.label} به صف دانلود اضافه شد.", isError = false)
+        if (started) {
+            showToast("${preset.label} به صف دانلود اضافه شد.", isError = false)
+        } else {
+            showToast("شروع سرویس دانلود توسط سیستم مسدود شد؛ مصرف باتری برنامه را بررسی کنید.", isError = true)
+        }
     }
 
     fun cancelJob(jobId: String) {
@@ -305,8 +311,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryJob(jobId: String) {
         if (app.queueRepository.requeue(jobId) != null) {
-            DownloadService.start(app)
-            showToast("دانلود مجدداً در صف قرار گرفت.", isError = false)
+            val started = runCatching { DownloadService.start(app) }.isSuccess
+            if (started) {
+                showToast("دانلود مجدداً در صف قرار گرفت.", isError = false)
+            } else {
+                showToast("شروع مجدد سرویس دانلود ناموفق بود.", isError = true)
+            }
         }
     }
 

@@ -19,12 +19,16 @@ class UrlValidatorTest {
         assertEquals("abcDEF123_-", UrlValidator.extractVideoId("https://youtube.com/shorts/abcDEF123_-?feature=share"))
         assertEquals("abcDEF123_-", UrlValidator.extractVideoId("https://youtu.be/abcDEF123_-?si=xyz"))
         assertEquals("abcDEF123_-", UrlValidator.extractVideoId("https://music.youtube.com/watch?v=abcDEF123_-"))
+        assertEquals("abcDEF123_-", UrlValidator.extractVideoId("https://www.youtube.com/watch/?v=abcDEF123_-"))
+        assertEquals("abcDEF123_-", UrlValidator.extractVideoId("https://www.youtube-nocookie.com/embed/abcDEF123_-"))
     }
 
     @Test
     fun extractsUrlFromSharedText() {
         val shared = "Watch this cool track https://youtu.be/dQw4w9WgXcQ?si=123 right now!"
         assertEquals("https://youtu.be/dQw4w9WgXcQ?si=123", UrlValidator.extractUrlFromSharedText(shared))
+        val persianShared = "این ویدیو را ببین https://youtu.be/dQw4w9WgXcQ?si=123، عالی است»"
+        assertEquals("https://youtu.be/dQw4w9WgXcQ?si=123", UrlValidator.extractUrlFromSharedText(persianShared))
         assertNull(UrlValidator.extractUrlFromSharedText("no links here"))
     }
 

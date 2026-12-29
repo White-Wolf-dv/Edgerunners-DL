@@ -13,7 +13,10 @@ import androidx.core.content.FileProvider
 import com.edgerunners.dl.domain.DownloadKind
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.IOException
+import java.util.Locale
 
 data class ExportedMedia(
     val uriString: String,
@@ -29,7 +32,7 @@ data class ExportedMedia(
 class MediaExporter(private val context: Context) {
 
     fun export(sourceFile: File, kind: DownloadKind, fallbackTitle: String): ExportedMedia {
-        val ext = sourceFile.extension.lowercase().ifBlank {
+        val ext = sourceFile.extension.lowercase(Locale.US).ifBlank {
             if (kind == DownloadKind.AUDIO) "m4a" else "mp4"
         }
         val safeBase = UrlValidator.sanitizeFilename(sourceFile.nameWithoutExtension.ifBlank { fallbackTitle })
@@ -79,7 +82,7 @@ class MediaExporter(private val context: Context) {
                 mimeType = mimeType,
             )
         } catch (e: Exception) {
-            resolver.delete(itemUri, null, null)
+            runCatching { resolver.delete(itemUri, null, null) }
             throw e
         }
     }
@@ -93,7 +96,9 @@ class MediaExporter(private val context: Context) {
     ): ExportedMedia {
         val baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val targetDir = File(baseDir, "EdgerunnersDL/$subFolder")
-        if (!targetDir.exists()) targetDir.mkdirs()
+        if (!targetDir.exists() && !targetDir.mkdirs()) {
+            throw IOException("دسترسی نوشتن در پوشه Downloads مجاز نیست. مجوز حافظه (Storage) را در تنظیمات برنامه فعال کنید.")
+        }
 
         var dest = File(targetDir, displayName)
         var counter = 1
@@ -104,10 +109,16 @@ class MediaExporter(private val context: Context) {
             counter++
         }
 
-        FileInputStream(sourceFile).use { input ->
-            FileOutputStream(dest).use { out ->
-                input.copyTo(out, bufferSize = 64 * 1024)
+        try {
+            FileInputStream(sourceFile).use { input ->
+                FileOutputStream(dest).use { out ->
+                    input.copyTo(out, bufferSize = 64 * 1024)
+                }
             }
+        } catch (e: SecurityException) {
+            throw IOException("مجوز ذخیره فایل داده نشده است. از تنظیمات برنامه مجوز حافظه را فعال کنید.", e)
+        } catch (e: FileNotFoundException) {
+            throw IOException("خطا در نوشتن فایل در Downloads. مجوز حافظه و فضای خالی گوشی را بررسی کنید.", e)
         }
 
         MediaScannerConnection.scanFile(
@@ -158,6 +169,7 @@ class MediaExporter(private val context: Context) {
             "flac" -> "audio/flac"
             "wav" -> "audio/wav"
             "srt" -> "application/x-subrip"
+            "vtt" -> "text/vtt"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
         }
         return mapped ?: if (kind == DownloadKind.AUDIO) "audio/*" else "video/*"

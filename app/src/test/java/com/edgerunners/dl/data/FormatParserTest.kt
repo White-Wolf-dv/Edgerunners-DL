@@ -95,4 +95,33 @@ class FormatParserTest {
         assertEquals("1:01:01", FormatParser.formatDuration(3661))
         assertEquals("2.0 MB", FormatParser.formatBytes(2L * 1024L * 1024L))
     }
+
+    @Test
+    fun handlesNullJsonMetadataAndFormatDrm() {
+        val json = """
+            {
+              "id": "dQw4w9WgXcQ",
+              "title": null,
+              "uploader": null,
+              "channel": "Fallback Channel",
+              "duration": 90,
+              "formats": [
+                {"vcodec":"avc1.42001E","acodec":"mp4a.40.2","height":720,"drm":true},
+                {"vcodec":"avc1.42001E","acodec":"mp4a.40.2","height":480,"ext":"mp4","filesize":5000000}
+              ]
+            }
+        """.trimIndent()
+
+        val info = FormatParser.parse(
+            jsonText = json,
+            canonicalUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            fallbackVideoId = "dQw4w9WgXcQ",
+            ffmpegReady = true,
+        )
+
+        assertEquals("YouTube Video", info.title)
+        assertEquals("Fallback Channel", info.channel)
+        assertEquals(1, info.videoQualities.size)
+        assertEquals(480, info.videoQualities[0].height)
+    }
 }

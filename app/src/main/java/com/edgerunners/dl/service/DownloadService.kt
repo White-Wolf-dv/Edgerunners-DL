@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.edgerunners.dl.EdgerunnersApp
 import com.edgerunners.dl.MainActivity
 import com.edgerunners.dl.R
@@ -24,6 +25,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
 
 class DownloadService : Service() {
 
@@ -43,6 +46,7 @@ class DownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        cleanupStaleStagingDirs()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -52,7 +56,9 @@ class DownloadService : Service() {
             ACTION_CANCEL -> {
                 val targetId = intent.getStringExtra(EXTRA_JOB_ID)
                 if (targetId != null) {
-                    handleCancel(targetId)
+                    handleCancel(targetId, startId)
+                } else if (workerJob?.isActive != true) {
+                    stopSelf(startId)
                 }
             }
 
@@ -64,41 +70,75 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun handleCancel(jobId: String) {
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        super.onTimeout(startId, fgsType)
         val app = application as EdgerunnersApp
-        app.queueRepository.updateJob(jobId) {
-            it.copy(
-                status = JobStatus.CANCELLED,
-                statusLine = "توسط کاربر لغو شد",
-                speedText = "",
-                etaText = "",
-            )
+        val id = activeJobId
+        if (id != null) {
+            app.queueRepository.updateJob(id) { job ->
+                if (job.status == JobStatus.RUNNING || job.status == JobStatus.MERGING) {
+                    job.copy(
+                        status = JobStatus.FAILED,
+                        speedText = "",
+                        etaText = "",
+                        statusLine = "زمان سرویس پس‌زمینه به پایان رسید",
+                        errorMessage = "محدودیت زمانی ۶ ساعته اندروید ۱۵؛ دوباره تلاش کنید.",
+                    )
+                } else {
+                    job
+                }
+            }
+            serviceScope.launch { app.ytDlpEngine.cancelProcess(id) }
         }
+        workerJob?.cancel()
+        workerJob = null
+        activeJobId = null
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
+    private fun handleCancel(jobId: String, startId: Int) {
+        val app = application as EdgerunnersApp
+        app.queueRepository.cancelIfActive(jobId)
         if (activeJobId == jobId) {
-            app.ytDlpEngine.cancelProcess(jobId)
-            workerJob?.cancel()
+            serviceScope.launch { app.ytDlpEngine.cancelProcess(jobId) }
+            val oldWorker = workerJob
             workerJob = null
             activeJobId = null
+            oldWorker?.cancel()
             ensureWorkerRunning()
+        } else if (workerJob?.isActive != true) {
+            if (app.queueRepository.nextQueued() != null) {
+                startForegroundSafe(buildNotification("edgerunners DL", "در حال بررسی صف دانلود...", 0, true, null))
+                ensureWorkerRunning()
+            } else {
+                stopSelf(startId)
+            }
         }
     }
 
     private fun ensureWorkerRunning() {
         if (workerJob?.isActive == true) return
         val app = application as EdgerunnersApp
-        workerJob = serviceScope.launch {
+        lateinit var launched: Job
+        launched = serviceScope.launch {
+            val thisJob = coroutineContext[Job]
             try {
                 while (true) {
                     val next = app.queueRepository.nextQueued() ?: break
                     processSingleJob(app, next)
                 }
             } finally {
-                activeJobId = null
-                workerJob = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // Only tear down foreground state if a newer worker hasn't replaced this one
+                if (workerJob === thisJob) {
+                    activeJobId = null
+                    workerJob = null
+                    ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
         }
+        workerJob = launched
     }
 
     private suspend fun processSingleJob(app: EdgerunnersApp, job: DownloadJob) {
@@ -114,6 +154,7 @@ class DownloadService : Service() {
         updateNotification(job.spec.title, "در حال اتصال به YouTube...", 0, true, job.id, force = true)
 
         val stagingDir = File(cacheDir, "edgerunners_staging/${job.id}")
+        var lastWasMerging = false
         try {
             val files = app.ytDlpEngine.downloadToStaging(
                 jobId = job.id,
@@ -138,15 +179,39 @@ class DownloadService : Service() {
                     if (snap.speedText.isNotBlank()) append(" · ${snap.speedText}")
                     if (snap.etaText.isNotBlank()) append(" · ETA ${snap.etaText}")
                 }
+                val enteringMerge = snap.isMerging && !lastWasMerging
+                lastWasMerging = snap.isMerging
                 updateNotification(
                     title = job.spec.title,
                     text = summary,
                     progress = mappedPct.toInt().coerceIn(0, 100),
                     indeterminate = snap.percent < 0f || snap.isMerging,
                     jobId = job.id,
-                    force = snap.isMerging,
+                    force = enteringMerge,
                 )
             }
+
+            if (app.queueRepository.getJob(job.id)?.status == JobStatus.CANCELLED) {
+                return
+            }
+
+            app.queueRepository.updateJob(job.id) {
+                it.copy(
+                    status = JobStatus.MERGING,
+                    progressPercent = 99f,
+                    speedText = "",
+                    etaText = "",
+                    statusLine = "در حال ذخیره در Downloads/EdgerunnersDL...",
+                )
+            }
+            updateNotification(
+                title = job.spec.title,
+                text = "در حال ذخیره در Downloads/EdgerunnersDL...",
+                progress = 99,
+                indeterminate = true,
+                jobId = job.id,
+                force = true,
+            )
 
             val mainFile = files.first()
             val exported = app.mediaExporter.export(
@@ -156,7 +221,7 @@ class DownloadService : Service() {
             )
 
             // Also export subtitle file when present
-            files.drop(1).filter { it.extension.lowercase() in setOf("srt", "vtt") }.forEach { sub ->
+            files.drop(1).filter { it.extension.lowercase(Locale.US) in setOf("srt", "vtt") }.forEach { sub ->
                 runCatching { app.mediaExporter.export(sub, job.spec.kind, sub.nameWithoutExtension) }
             }
 
@@ -172,7 +237,8 @@ class DownloadService : Service() {
                     mimeType = exported.mimeType,
                 )
             }
-            postCompletionNotification(job.spec.title, exported.displayName, job.id.hashCode())
+            val completionNotifId = 100_000 + (job.id.hashCode() and 0x0FFF_FFFF)
+            postCompletionNotification(job.spec.title, exported.displayName, completionNotifId)
         } catch (_: CancellationException) {
             app.queueRepository.updateJob(job.id) {
                 it.copy(
@@ -201,14 +267,22 @@ class DownloadService : Service() {
     }
 
     private fun startForegroundSafe(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID_ACTIVE,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         } else {
-            startForeground(NOTIF_ID_ACTIVE, notification)
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIF_ID_ACTIVE, notification, fgsType)
+    }
+
+    private fun cleanupStaleStagingDirs() {
+        serviceScope.launch {
+            runCatching {
+                val root = File(cacheDir, "edgerunners_staging")
+                if (root.exists() && activeJobId == null) {
+                    root.deleteRecursively()
+                }
+            }
         }
     }
 
@@ -303,6 +377,14 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        val id = activeJobId
+        if (id != null) {
+            val app = application as EdgerunnersApp
+            Thread { runCatching { app.ytDlpEngine.cancelProcess(id) } }.apply {
+                isDaemon = true
+                start()
+            }
+        }
         super.onDestroy()
         serviceScope.cancel()
     }
@@ -326,11 +408,13 @@ class DownloadService : Service() {
         }
 
         fun cancel(context: Context, jobId: String) {
+            // Update queue immediately so QUEUED jobs cancel cleanly even if service isn't active
+            (context.applicationContext as? EdgerunnersApp)?.queueRepository?.cancelIfActive(jobId)
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_CANCEL
                 putExtra(EXTRA_JOB_ID, jobId)
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
     }
 }

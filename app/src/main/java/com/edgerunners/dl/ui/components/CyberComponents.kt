@@ -52,11 +52,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.edgerunners.dl.domain.SubtitleOption
+import java.util.Locale
 import com.edgerunners.dl.ui.theme.ChamferShape
 import com.edgerunners.dl.ui.theme.CyberChamfer
 import com.edgerunners.dl.ui.theme.CyberMotion
@@ -500,7 +502,7 @@ fun SubtitlePickerSheet(
                 items(items = subtitles, key = { it.code }) { sub ->
                     SubtitleRow(
                         label = sub.label,
-                        code = sub.code.uppercase(),
+                        code = sub.code.uppercase(Locale.US),
                         badge = if (sub.isAuto) "خودکار" else "اصلی",
                         selected = selectedCode == sub.code,
                         onClick = {
@@ -553,7 +555,10 @@ private fun SubtitleRow(
             Text(
                 text = label,
                 color = if (selected) colors.activeControlInk else colors.text,
-                style = CyberType.body.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+                style = CyberType.body.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    textDirection = TextDirection.ContentOrLtr,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,9 +35,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Close
@@ -60,6 +64,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -107,6 +112,7 @@ import com.edgerunners.dl.ui.theme.CyberMotion
 import com.edgerunners.dl.ui.theme.CyberSpace
 import com.edgerunners.dl.ui.theme.CyberTheme
 import com.edgerunners.dl.ui.theme.CyberType
+import java.util.Locale
 
 @Composable
 fun MainScreen(
@@ -177,7 +183,7 @@ fun MainScreen(
                 error = state.urlError,
                 inspecting = state.inspecting,
                 onValueChange = onUrlChanged,
-                onPaste = { onPasteAndInspect(clipboard.getText()?.text) },
+                onPaste = { onPasteAndInspect(runCatching { clipboard.getText()?.text }.getOrNull()) },
                 onSubmit = {
                     focusManager.clearFocus()
                     onInspect()
@@ -214,7 +220,7 @@ fun MainScreen(
                     when (tab) {
                         HudTab.VIDEO -> VideoTabContent(
                             state = state,
-                            onPaste = { onPasteAndInspect(clipboard.getText()?.text) },
+                            onPaste = { onPasteAndInspect(runCatching { clipboard.getText()?.text }.getOrNull()) },
                             onSelectContainer = onSelectContainer,
                             onOpenSubtitles = { onOpenSubtitleSheet(true) },
                             onDownloadVideo = onDownloadVideo,
@@ -222,7 +228,7 @@ fun MainScreen(
 
                         HudTab.AUDIO -> AudioTabContent(
                             state = state,
-                            onPaste = { onPasteAndInspect(clipboard.getText()?.text) },
+                            onPaste = { onPasteAndInspect(runCatching { clipboard.getText()?.text }.getOrNull()) },
                             onToggleEmbedThumbnail = onToggleEmbedThumbnail,
                             onDownloadAudio = onDownloadAudio,
                         )
@@ -256,6 +262,7 @@ fun MainScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = CyberSpace.lg, vertical = 48.dp),
         )
     }
@@ -684,11 +691,13 @@ private fun VideoTabContent(
                             }
 
                             // Accessible subtitle modal button
+                            val hasSubtitles = info.subtitles.isNotEmpty()
                             val subActive = state.selectedSubtitleCode != null
                             val subShape = remember { ChamferShape(cut = CyberChamfer.xs) }
                             Row(
                                 modifier = Modifier
                                     .heightIn(min = CyberSpace.minTouch)
+                                    .alpha(if (hasSubtitles) 1f else 0.45f)
                                     .clip(subShape)
                                     .background(if (subActive) colors.accentSoft else colors.panel, subShape)
                                     .border(
@@ -696,7 +705,10 @@ private fun VideoTabContent(
                                         if (subActive) colors.accent else colors.lineStrong,
                                         subShape,
                                     )
-                                    .clickable(enabled = info.subtitles.isNotEmpty(), onClick = onOpenSubtitles)
+                                    .clickable(enabled = hasSubtitles, onClick = onOpenSubtitles)
+                                    .semantics {
+                                        contentDescription = if (hasSubtitles) "انتخاب زیرنویس" else "زیرنویس موجود نیست"
+                                    }
                                     .padding(horizontal = CyberSpace.md),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(CyberSpace.xs),
@@ -708,7 +720,7 @@ private fun VideoTabContent(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 LtrMonoText(
-                                    text = state.selectedSubtitleCode?.uppercase() ?: "SUB",
+                                    text = state.selectedSubtitleCode?.uppercase(Locale.US) ?: "SUB",
                                     color = if (subActive) colors.accent else colors.text,
                                     style = CyberType.monoValue,
                                 )
@@ -1241,6 +1253,7 @@ private fun MediaHeroCard(info: MediaInfo) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VideoQualityRow(
     option: VideoQualityOption,
@@ -1282,9 +1295,9 @@ private fun VideoQualityRow(
                     )
                 }
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(CyberSpace.xs),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(CyberSpace.xs),
                 ) {
                     if (option.codec.isNotBlank()) {
                         CyberChip(
@@ -1292,6 +1305,7 @@ private fun VideoQualityRow(
                             containerColor = colors.panelElevated,
                             contentColor = colors.text,
                             borderColor = colors.line,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
                     if (option.fps >= 50) {
@@ -1299,6 +1313,7 @@ private fun VideoQualityRow(
                             text = "${option.fps} FPS",
                             containerColor = colors.accentSoft,
                             contentColor = colors.accent,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
                     if (option.isHdr) {
@@ -1306,12 +1321,14 @@ private fun VideoQualityRow(
                             text = "HDR",
                             containerColor = colors.hazard,
                             contentColor = colors.onHazard,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
                     LtrMonoText(
                         text = FormatParser.formatBytes(option.estimatedBytes),
                         color = colors.muted,
                         style = CyberType.monoValue,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
             }
@@ -1331,6 +1348,7 @@ private fun LoadingStateCard() {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(CyberSpace.lg),
         contentAlignment = Alignment.Center,
     ) {
@@ -1364,6 +1382,7 @@ private fun EmptyTargetCard(onPaste: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(CyberSpace.lg),
         contentAlignment = Alignment.Center,
     ) {

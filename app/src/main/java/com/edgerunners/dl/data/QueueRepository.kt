@@ -32,7 +32,7 @@ class QueueRepository {
         var updated: DownloadJob? = null
         _jobs.update { list ->
             list.map { job ->
-                if (job.id == jobId) {
+                if (job.id == jobId && (job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED)) {
                     val fresh = job.copy(
                         status = JobStatus.QUEUED,
                         progressPercent = 0f,
@@ -49,6 +49,29 @@ class QueueRepository {
             }
         }
         return updated
+    }
+
+    fun cancelIfActive(jobId: String): Boolean {
+        var changed = false
+        _jobs.update { list ->
+            list.map { job ->
+                val isActive = job.status == JobStatus.QUEUED ||
+                    job.status == JobStatus.RUNNING ||
+                    job.status == JobStatus.MERGING
+                if (job.id == jobId && isActive) {
+                    changed = true
+                    job.copy(
+                        status = JobStatus.CANCELLED,
+                        statusLine = "توسط کاربر لغو شد",
+                        speedText = "",
+                        etaText = "",
+                    )
+                } else {
+                    job
+                }
+            }
+        }
+        return changed
     }
 
     fun nextQueued(): DownloadJob? =

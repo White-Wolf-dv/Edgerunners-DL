@@ -62,6 +62,15 @@ Share any video, Short, or YouTube Music link directly from the YouTube app to i
 
 ---
 
+<div align="center">
+
+## Screenshots
+
+| Night City Dark (`v1.0.0`) | Corp Light (`v1.0.0`) |
+| :---: | :---: |
+| <img src="doc/android-dark.png" alt="edgerunners DL Night City Dark" width="240" /> | <img src="doc/android-light.png" alt="edgerunners DL Corp Light" width="240" /> |
+
+</div>
 
 > *Note: Place your app screenshots in a `doc/` directory or update the image paths above before publishing.*
 
@@ -73,14 +82,15 @@ Share any video, Short, or YouTube Music link directly from the YouTube app to i
 | Component | Requirement |
 | :--- | :--- |
 | **Android Phone** | Android 7.0 Nougat (`API 24`) or higher (targets `API 35`) |
-| **Supported ABIs** | `arm64-v8a` and `armeabi-v7a` |
+| **Supported ABIs** | `arm64-v8a` and `armeabi-v7a` (single APK for 64-bit & 32-bit Android phones) |
 | **Storage** | Free space matching downloaded media (temporary staging + final export) |
 | **Local Build *(Optional)*** | JDK 17, Gradle `8.10.2`, Android SDK `Platform 35` & `Build Tools 35.0.0` |
 
 ### Installation
 1. Download **`EdgerunnersDL-v1.0.0-Release-APK`** from your GitHub Actions run **Artifacts** (or GitHub Releases page).
-2. Extract/open `app-release.apk` on your Android device and allow **Install unknown apps** if prompted.
-3. Grant **Notifications** permission on Android 13+ so live background download progress appears in the shade.
+2. Extract/open `app-release.apk` on your Android phone (works on both 64-bit `arm64-v8a` and 32-bit `armeabi-v7a` Android devices).
+3. If an older build with a different signing key is installed, uninstall it first, then allow **Install unknown apps** if prompted.
+4. Grant **Notifications** permission on Android 13+ so live background download progress appears in the shade. On Android 7–9, grant **Storage** permission so files can be written to `Downloads/`.
    * *On Android 10+, no broad storage permission is required thanks to `MediaStore` Scoped Storage.*
 
 ---
@@ -149,7 +159,7 @@ All colors, spacing, chamfer cuts, and motion timings are centralized in `ui/the
 | `FOREGROUND_SERVICE_DATA_SYNC` | Declare data-sync foreground service type | Android 14+ |
 | `POST_NOTIFICATIONS` | Show live progress and completion alerts | Android 13+ |
 | `WRITE_EXTERNAL_STORAGE` | Export to public `Downloads/` folder | Android 7–9 only (`maxSdkVersion="28"`) |
-| `READ_EXTERNAL_STORAGE` | Legacy file access | Up to Android 12 (`maxSdkVersion="32"`) |
+| `READ_EXTERNAL_STORAGE` | Legacy file access | Android 7–9 only (`maxSdkVersion="28"`) |
 
 ---
 
@@ -209,10 +219,10 @@ Push this repository to `main` or `master` (or run **Build Android APK** manuall
 1. Detects `settings.gradle.kts` and installs `platforms;android-35` + `build-tools;35.0.0` via the runner's pre-installed `sdkmanager`.
 2. Sets up **JDK 17 (Temurin)** and **Gradle 8.10.2**.
 3. Runs JVM unit tests (`gradle testDebugUnitTest --no-daemon`).
-4. Builds the R8-minified release APK (`gradle assembleRelease --no-daemon`) for `arm64-v8a` and `armeabi-v7a`.
-5. Uploads **`EdgerunnersDL-v1.0.0-Release-APK`** as a downloadable artifact (`30`-day retention).
+4. Builds a single R8-minified release APK (`gradle assembleRelease --no-daemon`) for `arm64-v8a` and `armeabi-v7a`, signed with `v1 + v2 + v3`.
+5. Verifies the APK signature with `apksigner verify --verbose` and uploads **`EdgerunnersDL-v1.0.0-Release-APK`** (`30`-day retention).
 
-> *Note: Release builds currently use the debug signing config so CI produces an immediately installable APK. Replace `signingConfig` with your release keystore via GitHub Secrets before public distribution.*
+> *Note: To keep the exact same signing key across CI builds (preventing update signature mismatch errors), configure `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in GitHub Secrets. When unset, CI falls back to the debug keystore with `v1 + v2 + v3` enabled.*
 
 ### 2. Local Build
 Open the project in Android Studio (JDK 17) or run:

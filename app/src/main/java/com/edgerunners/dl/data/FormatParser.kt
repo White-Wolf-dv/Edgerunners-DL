@@ -55,13 +55,13 @@ object FormatParser {
         val h264Heights = HashSet<Int>()
 
         for (fmt in usable) {
-            val vcodec = fmt.optString("vcodec", "none").takeUnless { it.isBlank() || it == "null" } ?: "none"
+            val vcodec = fmt.optNonNullString("vcodec", "none")
             if (vcodec == "none") continue
 
             val height = fmt.optInt("height", 0)
             if (height < 144) continue
 
-            val acodec = fmt.optString("acodec", "none").takeUnless { it.isBlank() || it == "null" } ?: "none"
+            val acodec = fmt.optNonNullString("acodec", "none")
             val isAdaptive = acodec == "none"
             if (!ffmpegReady && isAdaptive) continue
 
@@ -78,9 +78,9 @@ object FormatParser {
                 vSize
             }
 
-            val dynamicRange = fmt.optString("dynamic_range", "SDR").uppercase(Locale.US)
+            val dynamicRange = fmt.optNonNullString("dynamic_range", "SDR").uppercase(Locale.US)
             val isHdr = dynamicRange.isNotBlank() && dynamicRange != "SDR" && dynamicRange != "NONE"
-            val ext = fmt.optString("ext", "mp4").ifBlank { "mp4" }
+            val ext = fmt.optNonNullString("ext", "mp4")
             val bitrate = fmt.optDouble("tbr", 0.0).takeIf { !it.isNaN() && it > 0 }
                 ?: fmt.optDouble("vbr", 0.0).takeIf { !it.isNaN() && it > 0 }
                 ?: 0.0
@@ -119,10 +119,10 @@ object FormatParser {
             }
             .sortedByDescending { it.height }
 
-        val videoId = root.optString("id").ifBlank { fallbackVideoId }
-        val title = root.optString("title").ifBlank { "YouTube Video" }
-        val channel = root.optString("uploader")
-            .ifBlank { root.optString("channel") }
+        val videoId = root.optNonNullString("id", fallbackVideoId)
+        val title = root.optNonNullString("title", "YouTube Video")
+        val channel = root.optNonNullString("uploader")
+            .ifBlank { root.optNonNullString("channel") }
             .ifBlank { "YouTube" }
         val thumbnail = pickBestThumbnail(root)
 
@@ -192,8 +192,18 @@ object FormatParser {
     }
 
     private fun isDrmFormat(fmt: JSONObject): Boolean {
-        val raw = fmt.opt("has_drm")
-        return raw == true || raw?.toString().equals("true", ignoreCase = true)
+        val hasDrm = fmt.opt("has_drm")
+        val drm = fmt.opt("drm")
+        return hasDrm == true ||
+            hasDrm?.toString().equals("true", ignoreCase = true) ||
+            drm == true ||
+            drm?.toString().equals("true", ignoreCase = true)
+    }
+
+    private fun JSONObject.optNonNullString(key: String, fallback: String = ""): String {
+        if (isNull(key)) return fallback
+        val value = optString(key, fallback)
+        return if (value.isBlank() || value == "null") fallback else value
     }
 
     private fun estimateSizeBytes(fmt: JSONObject, duration: Double): Long? {
@@ -215,9 +225,9 @@ object FormatParser {
     private fun pickBestAudioSize(formats: List<JSONObject>, duration: Double): Long? {
         val best = formats
             .filter { fmt ->
-                val ac = fmt.optString("acodec", "none")
-                val vc = fmt.optString("vcodec", "none")
-                ac.isNotBlank() && ac != "none" && (vc.isBlank() || vc == "none")
+                val ac = fmt.optNonNullString("acodec", "none")
+                val vc = fmt.optNonNullString("vcodec", "none")
+                ac != "none" && vc == "none"
             }
             .maxByOrNull { fmt ->
                 val abr = fmt.optDouble("abr", 0.0).takeIf { !it.isNaN() } ?: 0.0
@@ -228,14 +238,14 @@ object FormatParser {
     }
 
     private fun pickBestThumbnail(root: JSONObject): String? {
-        val direct = root.optString("thumbnail").takeIf { it.startsWith("http") }
+        val direct = root.optNonNullString("thumbnail").takeIf { it.startsWith("http") }
         if (direct != null) return direct
         val list = root.optJSONArray("thumbnails") ?: return null
         var bestUrl: String? = null
         var bestWidth = -1
         for (i in 0 until list.length()) {
             val item = list.optJSONObject(i) ?: continue
-            val url = item.optString("url")
+            val url = item.optNonNullString("url")
             if (!url.startsWith("http")) continue
             val w = item.optInt("width", 0)
             if (w >= bestWidth) {
@@ -257,7 +267,7 @@ object FormatParser {
             val arr = source.optJSONArray(code) ?: return
             if (arr.length() == 0) return
             val first = arr.optJSONObject(0)
-            val label = first?.optString("name")?.takeIf { it.isNotBlank() } ?: code
+            val label = first?.optNonNullString("name")?.ifBlank { code } ?: code
             seen.add(code)
             result.add(SubtitleOption(code = code, label = label, isAuto = isAuto))
         }

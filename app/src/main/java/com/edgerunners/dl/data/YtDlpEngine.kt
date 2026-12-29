@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -39,48 +41,49 @@ class YtDlpEngine(
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status.asStateFlow()
 
-    @Volatile
-    private var initAttempted = false
+    private val initMutex = Mutex()
 
-    private val speedRegex = Regex("""at\s+([0-9.]+[KMG]i?B/s)""", RegexOption.IGNORE_CASE)
+    private val speedRegex = Regex("""at\s+([0-9.]+\s*[KMGT]?i?B/s)""", RegexOption.IGNORE_CASE)
 
     suspend fun ensureInitialized(): Boolean = withContext(ioDispatcher) {
         if (_status.value.initialized) return@withContext true
-        if (_status.value.initializing) return@withContext false
+        // Serialize concurrent init requests (e.g. cold-start Share Sheet + ViewModel init)
+        initMutex.withLock {
+            if (_status.value.initialized) return@withLock true
 
-        _status.update { it.copy(initializing = true, errorMessage = null) }
-        try {
-            YoutubeDL.getInstance().init(context.applicationContext)
-            var ffmpegOk = false
+            _status.update { it.copy(initializing = true, errorMessage = null) }
             try {
-                FFmpeg.getInstance().init(context.applicationContext)
-                ffmpegOk = true
-            } catch (_: Throwable) {
-                ffmpegOk = false
-            }
+                YoutubeDL.getInstance().init(context.applicationContext)
+                var ffmpegOk = false
+                try {
+                    FFmpeg.getInstance().init(context.applicationContext)
+                    ffmpegOk = true
+                } catch (_: Throwable) {
+                    ffmpegOk = false
+                }
 
-            val version = runCatching { YoutubeDL.getInstance().version(context.applicationContext) }.getOrNull()
-            initAttempted = true
-            _status.value = EngineStatus(
-                initialized = true,
-                initializing = false,
-                ytdlpVersion = version ?: "embedded",
-                ffmpegAvailable = ffmpegOk,
-                errorMessage = null,
-            )
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            initAttempted = true
-            _status.value = EngineStatus(
-                initialized = false,
-                initializing = false,
-                ytdlpVersion = null,
-                ffmpegAvailable = false,
-                errorMessage = e.message ?: "راه‌اندازی موتور yt-dlp ناموفق بود.",
-            )
-            false
+                val version = runCatching { YoutubeDL.getInstance().version(context.applicationContext) }.getOrNull()
+                _status.value = EngineStatus(
+                    initialized = true,
+                    initializing = false,
+                    ytdlpVersion = version ?: "embedded",
+                    ffmpegAvailable = ffmpegOk,
+                    errorMessage = null,
+                )
+                true
+            } catch (e: CancellationException) {
+                _status.update { it.copy(initializing = false) }
+                throw e
+            } catch (e: Throwable) {
+                _status.value = EngineStatus(
+                    initialized = false,
+                    initializing = false,
+                    ytdlpVersion = null,
+                    ffmpegAvailable = false,
+                    errorMessage = e.message ?: "راه‌اندازی موتور yt-dlp ناموفق بود.",
+                )
+                false
+            }
         }
     }
 
@@ -134,19 +137,23 @@ class YtDlpEngine(
             addOption("--no-check-certificates")
         }
 
+        val processId = "inspect-$videoId-${System.nanoTime()}"
         val response = try {
-            YoutubeDL.getInstance().execute(request, "inspect-$videoId-${System.nanoTime()}")
+            YoutubeDL.getInstance().execute(request, processId)
         } catch (e: CancellationException) {
+            cancelProcess(processId)
             throw e
         } catch (e: Throwable) {
             val msg = humanizeError(e.message)
             throw DlError.ExtractionFailed(msg, e)
         }
 
-        val jsonText = response.out?.trim().orEmpty()
-        if (jsonText.isEmpty() || !jsonText.startsWith("{")) {
+        val rawOut = response.out?.trim().orEmpty()
+        val jsonStart = rawOut.indexOf('{')
+        if (jsonStart < 0) {
             throw DlError.ExtractionFailed("اطلاعاتی از YouTube دریافت نشد. ممکن است ویدیو خصوصی یا محدود باشد.")
         }
+        val jsonText = rawOut.substring(jsonStart)
 
         FormatParser.parse(
             jsonText = jsonText,
@@ -235,6 +242,7 @@ class YtDlpEngine(
         val produced = stagingDir.listFiles()
             ?.filter { file ->
                 file.isFile &&
+                    file.length() > 0L &&
                     !file.name.endsWith(".part") &&
                     !file.name.endsWith(".ytdl") &&
                     !file.name.endsWith(".temp")
@@ -359,10 +367,25 @@ class YtDlpEngine(
                 "این محتوا دارای محافظت DRM است و دانلود آن مجاز نیست."
             msg.contains("Private video", ignoreCase = true) ->
                 "این ویدیو خصوصی است و قابل دسترسی نیست."
+            msg.contains("members-only", ignoreCase = true) ||
+                msg.contains("Join this channel", ignoreCase = true) ->
+                "این ویدیو مخصوص اعضای کانال است و قابل دانلود نیست."
+            msg.contains("Sign in to confirm your age", ignoreCase = true) ||
+                msg.contains("age-restricted", ignoreCase = true) ->
+                "این ویدیو دارای محدودیت سنی است و نیاز به ورود به حساب دارد."
             msg.contains("Video unavailable", ignoreCase = true) ->
                 "این ویدیو در دسترس نیست یا حذف شده است."
             msg.contains("Sign in to confirm", ignoreCase = true) ->
                 "یوتیوب درخواست تأیید ورود داد؛ به‌روزرسانی yt-dlp از بخش تنظیمات را امتحان کنید."
+            msg.contains("Requested format is not available", ignoreCase = true) ->
+                "کیفیت انتخاب‌شده برای این ویدیو در دسترس نیست؛ کیفیت دیگری انتخاب کنید."
+            msg.contains("HTTP Error 403", ignoreCase = true) ->
+                "دسترسی موقت مسدود شد (403)؛ به‌روزرسانی yt-dlp یا تغییر شبکه را امتحان کنید."
+            msg.contains("HTTP Error 429", ignoreCase = true) ->
+                "تعداد درخواست‌ها زیاد است (429)؛ چند دقیقه صبر کنید و دوباره تلاش کنید."
+            msg.contains("No space left on device", ignoreCase = true) ||
+                msg.contains("ENOSPC", ignoreCase = true) ->
+                "فضای ذخیره‌سازی گوشی کافی نیست."
             msg.contains("Unable to resolve host", ignoreCase = true) ||
                 msg.contains("Network is unreachable", ignoreCase = true) ->
                 "اتصال اینترنت برقرار نیست یا دسترسی به یوتیوب محدود است."

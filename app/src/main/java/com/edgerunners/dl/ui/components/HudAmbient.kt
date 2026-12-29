@@ -7,9 +7,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,7 +59,9 @@ fun CyberAmbientBackdrop(modifier: Modifier = Modifier) {
     val colors = CyberTheme.colors
     val fxActive = CyberTheme.fxActive
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isResumed by remember { mutableStateOf(true) }
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -158,28 +160,30 @@ fun CyberAmbientBackdrop(modifier: Modifier = Modifier) {
 @Composable
 fun HazardStripe(modifier: Modifier = Modifier) {
     val colors = CyberTheme.colors
-    Canvas(
+    Spacer(
         modifier = modifier
             .fillMaxWidth()
             .height(CyberSpace.hazardStripe)
-            .clearAndSetSemantics { },
-    ) {
-        drawRect(color = colors.headerBg)
-        val band = 9.dp.toPx()
-        val total = size.width + size.height + band * 2
-        var x = -size.height
-        while (x < total) {
-            val path = Path().apply {
-                moveTo(x, size.height)
-                lineTo(x + band, size.height)
-                lineTo(x + band + size.height, 0f)
-                lineTo(x + size.height, 0f)
-                close()
+            .drawWithCache {
+                val band = 9.dp.toPx()
+                val total = size.width + size.height + band * 2
+                val stripesPath = Path()
+                var x = -size.height
+                while (x < total) {
+                    stripesPath.moveTo(x, size.height)
+                    stripesPath.lineTo(x + band, size.height)
+                    stripesPath.lineTo(x + band + size.height, 0f)
+                    stripesPath.lineTo(x + size.height, 0f)
+                    stripesPath.close()
+                    x += band * 2f
+                }
+                onDrawBehind {
+                    drawRect(color = colors.headerBg)
+                    drawPath(path = stripesPath, color = colors.hazard)
+                }
             }
-            drawPath(path = path, color = colors.hazard)
-            x += band * 2f
-        }
-    }
+            .clearAndSetSemantics { },
+    )
 }
 
 /**
