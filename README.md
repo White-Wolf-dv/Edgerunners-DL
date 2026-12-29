@@ -62,15 +62,6 @@ Share any video, Short, or YouTube Music link directly from the YouTube app to i
 
 ---
 
-<div align="center">
-
-## Screenshots
-
-| Night City Dark (`v1.0.0`) | Corp Light (`v1.0.0`) |
-| :---: | :---: |
-| <img src="doc/android-dark.png" alt="edgerunners DL Night City Dark" width="240" /> | <img src="doc/android-light.png" alt="edgerunners DL Corp Light" width="240" /> |
-
-</div>
 
 > *Note: Place your app screenshots in a `doc/` directory or update the image paths above before publishing.*
 
